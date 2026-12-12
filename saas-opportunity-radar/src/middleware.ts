@@ -5,7 +5,7 @@ import { db } from '@/db/client'
 import { authSettings } from '@/db/schema'
 
 const SESSION_COOKIE_NAME = 'session'
-const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/auth/status', '/api/incumbents', '/api/settings']
+const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/auth/status', '/api/auth/logout', '/api/incumbents', '/api/settings']
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
