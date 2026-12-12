@@ -34,8 +34,7 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [activeTab, setActiveTab] = useState<'llm' | 'search' | 'github' | 'sources' | 'scoring' | 'account' | 'platform'>('llm')
-  const [passwordData, setPasswordData] = useState({ current: '', new: '', confirm: '' })
+  const [activeTab, setActiveTab] = useState<'llm' | 'search' | 'github' | 'sources' | 'scoring' | 'platform'>('llm')
 
   useEffect(() => {
     loadSettings()
@@ -84,42 +83,12 @@ export default function SettingsPage() {
     }
   }
 
-  const changePassword = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    setSuccess('')
-    if (passwordData.new !== passwordData.confirm) {
-      setError('New passwords do not match')
-      return
-    }
-    if (passwordData.new.length < 8) {
-      setError('Password must be at least 8 characters')
-      return
-    }
-    try {
-      const res = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ current: passwordData.current, new: passwordData.new }),
-      })
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || 'Failed to change password')
-      }
-      setPasswordData({ current: '', new: '', confirm: '' })
-      setSuccess('Password changed successfully')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to change password')
-    }
-  }
-
   const tabs = [
     { id: 'llm', label: 'LLM Connection', icon: '🤖' },
     { id: 'search', label: 'Web Search', icon: '🔍' },
     { id: 'github', label: 'GitHub', icon: '🐙' },
     { id: 'sources', label: 'Sources', icon: '📡' },
     { id: 'scoring', label: 'Scoring', icon: '📊' },
-    { id: 'account', label: 'Account', icon: '🔐' },
     { id: 'platform', label: 'Platform', icon: '☁️' },
   ]
 
@@ -195,9 +164,6 @@ export default function SettingsPage() {
             )}
             {activeTab === 'scoring' && (
               <ScoringSettings settings={settings.scoring} onSave={saveSetting} saving={saving === 'scoring'} />
-            )}
-            {activeTab === 'account' && (
-              <AccountSettings onChangePassword={changePassword} passwordData={passwordData} setPasswordData={setPasswordData} hasPassword={authStatus.hasPassword} />
             )}
             {activeTab === 'platform' && (
               <PlatformSettings authStatus={authStatus} />
@@ -442,38 +408,37 @@ function ScoringSettings({ settings, onSave, saving }: { settings: any; onSave: 
     onSave('scoring', form)
   }
 
+  const weightFields = [
+    { key: 'signalVolumeWeight', label: 'Signal Volume', min: 0, max: 1, step: 0.05 },
+    { key: 'recencyWeight', label: 'Recency', min: 0, max: 1, step: 0.05 },
+    { key: 'painIntensityWeight', label: 'Pain Intensity', min: 0, max: 1, step: 0.05 },
+    { key: 'incumbentVulnerabilityWeight', label: 'Incumbent Vulnerability', min: 0, max: 1, step: 0.05 },
+    { key: 'marketTimingWeight', label: 'Market Timing', min: 0, max: 1, step: 0.05 },
+  ]
+
   return (
     <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl">
-      <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Scoring Thresholds</h2>
-      <p className="text-slate-500 dark:text-slate-400">Adjust the weights and thresholds used by the Weekly Deep Sweep to calculate V2 scores.</p>
+      <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Scoring Weights (V2)</h2>
+      <p className="text-slate-500 dark:text-slate-400">Weights must sum to 1.0. Adjust based on what matters most for your radar.</p>
 
       <div className="space-y-4">
-        <h3 className="font-medium text-slate-900 dark:text-white">V2 Score Weights (must sum to ~1.0)</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[
-            { key: 'signalVolumeWeight', label: 'Signal Volume', min: 0, max: 1, step: 0.05 },
-            { key: 'recencyWeight', label: 'Recency', min: 0, max: 1, step: 0.05 },
-            { key: 'painIntensityWeight', label: 'Pain Intensity', min: 0, max: 1, step: 0.05 },
-            { key: 'incumbentVulnerabilityWeight', label: 'Incumbent Vulnerability', min: 0, max: 1, step: 0.05 },
-            { key: 'marketTimingWeight', label: 'Market Timing', min: 0, max: 1, step: 0.05 },
-          ].map(w => (
-            <div key={w.key}>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">{w.label}</label>
-              <input
-                type="number"
-                min={w.min}
-                max={w.max}
-                step={w.step}
-                value={form[w.key as keyof typeof form]}
-                onChange={e => setForm({ ...form, [w.key]: parseFloat(e.target.value) })}
-                className="w-full px-4 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-              />
-            </div>
-          ))}
-        </div>
-        <div className="text-sm text-slate-500 dark:text-slate-400">
-          Sum: {(form.signalVolumeWeight + form.recencyWeight + form.painIntensityWeight + form.incumbentVulnerabilityWeight + form.marketTimingWeight).toFixed(2)}
-        </div>
+        {weightFields.map(w => (
+          <div key={w.key}>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">{w.label}</label>
+            <input
+              type="number"
+              min={w.min}
+              max={w.max}
+              step={w.step}
+              value={form[w.key as keyof typeof form]}
+              onChange={e => setForm({ ...form, [w.key]: parseFloat(e.target.value) })}
+              className="w-full px-4 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+            />
+          </div>
+        ))}
+      </div>
+      <div className="text-sm text-slate-500 dark:text-slate-400">
+        Sum: {(form.signalVolumeWeight + form.recencyWeight + form.painIntensityWeight + form.incumbentVulnerabilityWeight + form.marketTimingWeight).toFixed(2)}
       </div>
 
       <div className="space-y-4">
@@ -510,54 +475,6 @@ function ScoringSettings({ settings, onSave, saving }: { settings: any; onSave: 
 
       <button type="submit" disabled={saving} className="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors">
         {saving ? 'Saving...' : 'Save Scoring Settings'}
-      </button>
-    </form>
-  )
-}
-
-function AccountSettings({ onChangePassword, passwordData, setPasswordData, hasPassword }: { onChangePassword: (e: React.FormEvent) => void; passwordData: any; setPasswordData: any; hasPassword: boolean }) {
-  return (
-    <form onSubmit={onChangePassword} className="space-y-6 max-w-xl">
-      <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Account</h2>
-      <p className="text-slate-500 dark:text-slate-400">Change your login password.</p>
-
-      <div className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Current Password</label>
-          <input
-            type="password"
-            value={passwordData.current}
-            onChange={e => setPasswordData({ ...passwordData, current: e.target.value })}
-            className="w-full px-4 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-            required
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">New Password</label>
-          <input
-            type="password"
-            value={passwordData.new}
-            onChange={e => setPasswordData({ ...passwordData, new: e.target.value })}
-            className="w-full px-4 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-            required
-            minLength={8}
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Confirm New Password</label>
-          <input
-            type="password"
-            value={passwordData.confirm}
-            onChange={e => setPasswordData({ ...passwordData, confirm: e.target.value })}
-            className="w-full px-4 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-            required
-            minLength={8}
-          />
-        </div>
-      </div>
-
-      <button type="submit" className="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
-        Change Password
       </button>
     </form>
   )
