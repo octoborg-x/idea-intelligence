@@ -44,8 +44,9 @@ function LoginForm() {
         return
       }
 
-      router.push('/')
-      router.refresh()
+      // Use full page navigation to ensure middleware picks up the new session cookie
+      // router.push() doesn't trigger a full reload, so the middleware won't re-verify
+      window.location.href = '/'
     } catch {
       setError('Connection error. Please try again.')
       setLoading(false)
