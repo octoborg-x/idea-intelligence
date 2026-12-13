@@ -25,7 +25,7 @@ const AGENT_TITLES: Record<RunLog['agent'], string> = {
 }
 
 function formatDurationMs(ms: number | null): string {
-  if (ms === null || ms < 0) return '—'
+  if (ms == null || ms < 0) return '—'
   if (ms < 1000) return `${ms}ms`
   return `${(ms / 1000).toFixed(1)}s`
 }
@@ -105,7 +105,7 @@ export function AgenticProgressPanel({ run, onStop, onDismiss }: AgenticProgress
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {AGENT_TITLES[run.agent]}
+                {AGENT_TITLES[run.agent] ?? 'Agent Run'}
               </h2>
               <span className={`text-xs font-medium capitalize ${statusTone}`}>
                 {run.status}
@@ -180,7 +180,7 @@ export function AgenticProgressPanel({ run, onStop, onDismiss }: AgenticProgress
 
       {expanded && (
         <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-          {run.stepDetails.map((step, index) => (
+          {(run.stepDetails ?? []).map((step, index) => (
             <div
               key={step.id}
               className={`px-5 py-3 flex items-start justify-between gap-4 transition-colors ${

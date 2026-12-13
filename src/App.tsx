@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Moon, Play, Sparkles, Sun, Telescope } from 'lucide-react'
 import { AgenticProgressPanel } from './components/AgenticProgressPanel'
 import { CustomPlanModal } from './components/CustomPlanModal'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { IncumbentsWorkspace } from './components/IncumbentsWorkspace'
 import { OpportunitiesWorkspace } from './components/OpportunitiesWorkspace'
 import { RunsWorkspace } from './components/RunsWorkspace'
 import { SettingsWorkspace } from './components/SettingsWorkspace'
+import { normalizeSettings } from './defaults'
 import type {
   OpportunityStatus,
   RunLog,
@@ -39,8 +41,19 @@ export function App() {
       const res = await fetch('/api/workspace')
       if (!res.ok) throw new Error('Failed to load workspace data')
       const data = (await res.json()) as WorkspaceSnapshot
-      setWorkspace(data)
-      setSelectedOppId((prev) => prev ?? data.opportunities[0]?.id ?? null)
+      const opportunities = Array.isArray(data.opportunities) ? data.opportunities : []
+      setWorkspace({
+        ...data,
+        stats: data.stats ?? { opportunities: 0, signals: 0, incumbents: 0, newToday: 0, plansCreated: 0 },
+        opportunities,
+        incumbents: Array.isArray(data.incumbents) ? data.incumbents : [],
+        runs: Array.isArray(data.runs) ? data.runs : [],
+        customPlans: Array.isArray(data.customPlans) ? data.customPlans : [],
+        settings: normalizeSettings(data.settings),
+      })
+      setSelectedOppId((prev) => prev ?? opportunities[0]?.id ?? null)
+      setActiveRun((prev) => (prev ? data.runs.find((r) => r.id === prev.id) ?? prev : prev))
+      setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach server')
     } finally {
@@ -89,6 +102,8 @@ export function App() {
       es.onerror = () => {
         es.close()
         eventSourceRef.current = null
+        // Resync from the server: the stream may drop on restarts/proxy timeouts.
+        void loadWorkspace()
       }
     },
     [loadWorkspace]
@@ -221,7 +236,7 @@ export function App() {
 
       <main className="max-w-[1320px] mx-auto px-6 py-6 space-y-6">
         {/* Workspace Toolbar */}
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div key="toolbar" className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
               SaaS Opportunity Discovery
@@ -265,7 +280,7 @@ export function App() {
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-sm text-red-700 dark:text-red-300">
+          <div key="error-banner" className="p-3.5 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-sm text-red-700 dark:text-red-300">
             {error}
           </div>
         )}
@@ -273,6 +288,7 @@ export function App() {
         {/* Live Agentic Progress Panel */}
         {activeRun && (
           <AgenticProgressPanel
+            key="run-progress"
             run={activeRun}
             onStop={handleStopRun}
             onDismiss={() => setActiveRun(null)}
@@ -281,7 +297,7 @@ export function App() {
 
         {/* 4-Column Flat KPI Strip */}
         {workspace && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
+          <div key="kpi-strip" className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
             <div className="px-5 py-4">
               <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Opportunities
@@ -318,13 +334,33 @@ export function App() {
         )}
 
         {/* Main View Area */}
+        <div key="workspace-view">
         {loading || !workspace ? (
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 space-y-3">
+            {!loading && (
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Workspace data could not be loaded.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true)
+                    void loadWorkspace()
+                  }}
+                  className="px-3.5 py-2 text-xs font-medium rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             <div className="h-5 w-48 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
             <div className="h-12 w-full bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
             <div className="h-12 w-full bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
           </div>
-        ) : view === 'opportunities' ? (
+        ) : (
+        <ErrorBoundary key={view}>
+        {view === 'opportunities' ? (
           <OpportunitiesWorkspace
             opportunities={workspace.opportunities}
             customPlans={workspace.customPlans}
@@ -351,6 +387,9 @@ export function App() {
         ) : (
           <SettingsWorkspace settings={workspace.settings} onRefresh={loadWorkspace} />
         )}
+        </ErrorBoundary>
+        )}
+        </div>
       </main>
 
       <CustomPlanModal

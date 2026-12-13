@@ -37,9 +37,9 @@ export function RunsWorkspace({
   onStopRun,
   onSelectRunForTrace,
 }: RunsWorkspaceProps) {
-  const [expandedRunId, setExpandedRunId] = useState<string | null>(runs[0]?.id ?? null)
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(runs?.[0]?.id ?? null)
 
-  if (runs.length === 0) {
+  if (!runs || runs.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center">
         <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -82,7 +82,7 @@ export function RunsWorkspace({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {AGENT_LABELS[run.agent]}
+                        {AGENT_LABELS[run.agent] ?? 'Agent Run'}
                       </span>
                       <span className="text-xs capitalize text-slate-500 dark:text-slate-400">
                         {run.status}
@@ -135,7 +135,7 @@ export function RunsWorkspace({
 
               {isExpanded && (
                 <div className="px-5 pb-4 pt-1 bg-slate-50/50 dark:bg-slate-950/40 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
-                  {run.stepDetails.map((s, idx) => (
+                  {(run.stepDetails ?? []).map((s, idx) => (
                     <div
                       key={s.id}
                       className="flex items-start justify-between gap-4 py-1.5 text-xs"
