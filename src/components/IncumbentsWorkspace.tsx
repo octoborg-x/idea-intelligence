@@ -52,8 +52,8 @@ export function IncumbentsWorkspace({ incumbents, onRefresh }: IncumbentsWorkspa
       if (categoryFilter !== 'all' && inc.category !== categoryFilter) return false
       if (!q) return true
       return (
-        inc.name.toLowerCase().includes(q) ||
-        inc.category.toLowerCase().includes(q) ||
+        (inc.name || '').toLowerCase().includes(q) ||
+        (inc.category || '').toLowerCase().includes(q) ||
         (inc.description || '').toLowerCase().includes(q)
       )
     })

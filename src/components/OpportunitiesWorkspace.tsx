@@ -74,16 +74,16 @@ export function OpportunitiesWorkspace({
       if (frictionFilter !== 'all' && opp.frictionType !== frictionFilter) return false
       if (!q) return true
       return (
-        opp.title.toLowerCase().includes(q) ||
-        opp.problemSummary.toLowerCase().includes(q) ||
-        opp.targetCustomer.toLowerCase().includes(q) ||
-        opp.incumbents.some((i) => i.name.toLowerCase().includes(q))
+        (opp.title || '').toLowerCase().includes(q) ||
+        (opp.problemSummary || '').toLowerCase().includes(q) ||
+        (opp.targetCustomer || '').toLowerCase().includes(q) ||
+        (opp.incumbents || []).some((i) => (i.name || '').toLowerCase().includes(q))
       )
     })
 
     return [...list].sort((a, b) => {
       if (sortBy === 'v1') return (b.v1Score ?? 0) - (a.v1Score ?? 0)
-      if (sortBy === 'signals') return b.signalCount - a.signalCount
+      if (sortBy === 'signals') return (b.signalCount ?? 0) - (a.signalCount ?? 0)
       if (sortBy === 'recent') {
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       }
@@ -237,7 +237,7 @@ export function OpportunitiesWorkspace({
                           <span className="tabular-nums">{opp.signalCount} signals</span>
                           <span aria-hidden="true">·</span>
                           <span className="capitalize">{opp.status}</span>
-                          {opp.incumbents.length > 0 && (
+                          {(opp.incumbents?.length ?? 0) > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
                               <span className="truncate">
@@ -385,10 +385,10 @@ export function OpportunitiesWorkspace({
 
                 <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
                   <div className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                    Source Signals ({selected.signals.length})
+                    Source Signals ({selected.signals?.length ?? 0})
                   </div>
                   <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
-                    {selected.signals.map((sig) => (
+                    {(selected.signals ?? []).map((sig) => (
                       <div key={sig.id} className="py-3 first:pt-0 last:pb-0">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
@@ -487,9 +487,9 @@ function ExecutionPlanCard({ record }: { record: ExecutionPlanRecord }) {
           <div className="font-semibold text-slate-900 dark:text-slate-100">
             7-Day Validation Goal
           </div>
-          <p className="mt-1">{record.plan.validation_plan.goal}</p>
+          <p className="mt-1">{record.plan?.validation_plan?.goal}</p>
           <ul className="list-disc list-inside mt-1.5 space-y-1">
-            {record.plan.validation_plan.steps.map((s, i) => (
+            {(record.plan?.validation_plan?.steps ?? []).map((s, i) => (
               <li key={i}>{s}</li>
             ))}
           </ul>
@@ -498,10 +498,10 @@ function ExecutionPlanCard({ record }: { record: ExecutionPlanRecord }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div>
             <div className="font-semibold text-slate-900 dark:text-slate-100">
-              MVP Core ({record.plan.mvp_plan.build_time_estimate})
+              MVP Core ({record.plan?.mvp_plan?.build_time_estimate})
             </div>
             <ul className="list-disc list-inside mt-1 space-y-1">
-              {record.plan.mvp_plan.core_features.map((f, i) => (
+              {(record.plan?.mvp_plan?.core_features ?? []).map((f, i) => (
                 <li key={i}>{f}</li>
               ))}
             </ul>
@@ -511,7 +511,7 @@ function ExecutionPlanCard({ record }: { record: ExecutionPlanRecord }) {
               Explicitly Excluded
             </div>
             <ul className="list-disc list-inside mt-1 space-y-1">
-              {record.plan.mvp_plan.excluded_features.map((f, i) => (
+              {(record.plan?.mvp_plan?.excluded_features ?? []).map((f, i) => (
                 <li key={i}>{f}</li>
               ))}
             </ul>
@@ -522,7 +522,7 @@ function ExecutionPlanCard({ record }: { record: ExecutionPlanRecord }) {
           <div className="font-semibold text-slate-900 dark:text-slate-100">
             First-User Go-to-Market
           </div>
-          <p className="mt-1">{record.plan.go_to_market.first_user_strategy}</p>
+          <p className="mt-1">{record.plan?.go_to_market?.first_user_strategy}</p>
         </div>
 
         <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">

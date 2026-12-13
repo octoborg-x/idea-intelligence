@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { normalizeSettings } from '../defaults'
 import type { AppSettingsMap } from '../types'
 
 interface SettingsWorkspaceProps {
@@ -118,7 +119,8 @@ interface VerifyResponse {
   results: VerifyResultRow[]
 }
 
-export function SettingsWorkspace({ settings, onRefresh }: SettingsWorkspaceProps) {
+export function SettingsWorkspace({ settings: rawSettings, onRefresh }: SettingsWorkspaceProps) {
+  const settings = useMemo(() => normalizeSettings(rawSettings), [rawSettings])
   const [tab, setTab] = useState<SettingsTab>('llm')
   const [saving, setSaving] = useState(false)
   const [verifying, setVerifying] = useState(false)
