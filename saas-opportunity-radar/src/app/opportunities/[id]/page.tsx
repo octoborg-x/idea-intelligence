@@ -12,9 +12,9 @@ interface ExecutionPlanData {
   validation_plan?: { goal: string; steps: string[] }
   mvp_plan?: { core_features: string[]; excluded_features: string[]; build_time_estimate: string }
   go_to_market?: { first_user_strategy: string; channels: string[]; acquisition_steps: string[] }
-  risks: string[]
-  traction_signals: string[]
-  timeline: string
+  risks?: string[]
+  traction_signals?: string[]
+  timeline?: string
 }
 
 async function getOpportunityData(id: string) {
