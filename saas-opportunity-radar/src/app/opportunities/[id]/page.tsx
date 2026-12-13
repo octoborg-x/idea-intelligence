@@ -178,7 +178,7 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
 
                 <div className="space-y-6">
                   <PlanSection title="Validation Plan (≤7 days)" icon="🔬">
-                    <p className="text-slate-600 dark:text-slate-400 mb-3"><strong>Goal:</strong> {executionPlan.plan.validation_plan?.goal}</p>
+                    <p className="text-slate-600 dark:text-slate-400 mb-3"><strong>Goal:</strong> {executionPlan.plan.validation_plan?.goal || 'Not specified'}</p>
                     <ul className="list-disc list-inside space-y-2 text-slate-600 dark:text-slate-400">
                       {executionPlan.plan.validation_plan?.steps?.map((step: string, i: number) => (
                         <li key={i}>{step}</li>
@@ -205,11 +205,11 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
                         </ul>
                       </div>
                     </div>
-                    <p className="text-slate-600 dark:text-slate-400"><strong>Build Time:</strong> {executionPlan.plan.mvp_plan?.build_time_estimate}</p>
+                    <p className="text-slate-600 dark:text-slate-400"><strong>Build Time:</strong> {executionPlan.plan.mvp_plan?.build_time_estimate || 'Not specified'}</p>
                   </PlanSection>
 
                   <PlanSection title="Go-to-Market" icon="📈">
-                    <p className="text-slate-600 dark:text-slate-400 mb-3"><strong>First User Strategy:</strong> {executionPlan.plan.go_to_market?.first_user_strategy}</p>
+                    <p className="text-slate-600 dark:text-slate-400 mb-3"><strong>First User Strategy:</strong> {executionPlan.plan.go_to_market?.first_user_strategy || 'Not specified'}</p>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div>
                         <h4 className="font-medium text-slate-900 dark:text-white mb-2">Channels</h4>
@@ -248,9 +248,9 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
 
                   <div className="p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
                     <h4 className="font-medium text-blue-900 dark:text-blue-300 mb-2">Timeline</h4>
-                    <p className="text-blue-800 dark:text-blue-200">{executionPlan.plan.timeline}</p>
+                    <p className="text-blue-800 dark:text-blue-200">{executionPlan.plan.timeline || 'Not specified'}</p>
                     <h4 className="font-medium text-blue-900 dark:text-blue-300 mt-4 mb-2">Next Action</h4>
-                    <p className="text-blue-800 dark:text-blue-200 font-medium">{executionPlan.nextAction}</p>
+                    <p className="text-blue-800 dark:text-blue-200 font-medium">{executionPlan.nextAction || 'Not specified'}</p>
                   </div>
                 </div>
               </div>
@@ -261,25 +261,29 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
               <div className="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
                 <h2 className="text-xl font-semibold text-slate-900 dark:text-white mb-6">Score Evolution</h2>
                 <div className="space-y-3">
-                  {scoreHistory.map((score) => (
-                    <div key={score.id} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-700/50 rounded-lg">
-                      <div className="flex items-center gap-4">
-                        <div className={`px-3 py-1 rounded-full text-sm font-medium ${getScoreColor(score.v2Score ?? 0)}`}>
-                          {((score.v2Score ?? 0) * 100).toFixed(0)}
+                  {scoreHistory.map((score) => {
+                    const breakdown = score.scoreBreakdown as Record<string, number> | null
+                    const breakdownEntries = breakdown ? Object.entries(breakdown) : []
+                    return (
+                      <div key={score.id} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-700/50 rounded-lg">
+                        <div className="flex items-center gap-4">
+                          <div className={`px-3 py-1 rounded-full text-sm font-medium ${getScoreColor(score.v2Score ?? 0)}`}>
+                            {((score.v2Score ?? 0) * 100).toFixed(0)}
+                          </div>
+                          <div className="text-sm text-slate-500 dark:text-slate-400">
+                            {formatDate(score.computedAt)} • {score.signalCountAtTime ?? 0} signals
+                          </div>
                         </div>
-                        <div className="text-sm text-slate-500 dark:text-slate-400">
-                          {formatDate(score.computedAt)} • {score.signalCountAtTime} signals
-                        </div>
+                        {breakdownEntries.length > 0 && (
+                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            {breakdownEntries.map(([k, v]) => (
+                              <span key={k} className="px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded">{k}: {(v * 100).toFixed(0)}%</span>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      {score.scoreBreakdown != null && (
-                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                          {Object.entries(score.scoreBreakdown as Record<string, number>).map(([k, v]) => (
-                            <span key={k} className="px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded">{k}: {(v * 100).toFixed(0)}%</span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             )}
@@ -297,7 +301,7 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
                           <span className="text-xs text-slate-500 dark:text-slate-400">{formatDate(signal.fetchedAt)}</span>
                         </div>
                         {signal.title && <h4 className="font-medium text-slate-900 dark:text-white mb-2">{signal.title}</h4>}
-                        <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-3">{signal.content}</p>
+                        <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-3">{signal.content ?? 'No content available'}</p>
                       </div>
                       <a href={signal.url} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap">View →</a>
                     </div>
