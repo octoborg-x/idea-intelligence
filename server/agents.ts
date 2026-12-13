@@ -84,6 +84,7 @@ function storeSignal(
     contentHash,
   }
   store.signals.unshift(signal)
+  store.saveState()
   return { signal, isNew: true }
 }
 
@@ -467,6 +468,7 @@ Return strict JSON:
         })
         opportunitiesNew++
       }
+      store.saveState()
       return { opportunitiesNew, opportunitiesUpdated, usedLLM: true }
     }
   } catch (err) {
@@ -620,6 +622,7 @@ Return strict JSON:
     opportunitiesNew++
   }
 
+  store.saveState()
   return { opportunitiesNew, opportunitiesUpdated, usedLLM: false }
 }
 
@@ -653,6 +656,7 @@ export function startDailySweep(): RunLog {
   }
   store.runLogs.unshift(run)
   store.emitRunUpdate(run)
+  store.saveState()
 
   void executeDailySweep(run)
   return run
@@ -791,12 +795,14 @@ async function executeDailySweep(run: RunLog): Promise<void> {
     run.completedAt = new Date().toISOString()
     run.currentStep = null
     store.emitRunUpdate(run)
+    store.saveState()
   } catch (err) {
     run.status = 'failed'
     run.error = err instanceof Error ? err.message : String(err)
     run.completedAt = new Date().toISOString()
     run.currentStep = null
     store.emitRunUpdate(run)
+    store.saveState()
   }
 }
 
@@ -828,6 +834,7 @@ export function startWeeklyDeepSweep(): RunLog {
   }
   store.runLogs.unshift(run)
   store.emitRunUpdate(run)
+  store.saveState()
 
   void executeWeeklyDeepSweep(run)
   return run
@@ -955,12 +962,14 @@ async function executeWeeklyDeepSweep(run: RunLog): Promise<void> {
     run.completedAt = new Date().toISOString()
     run.currentStep = null
     store.emitRunUpdate(run)
+    store.saveState()
   } catch (err) {
     run.status = 'failed'
     run.error = err instanceof Error ? err.message : String(err)
     run.completedAt = new Date().toISOString()
     run.currentStep = null
     store.emitRunUpdate(run)
+    store.saveState()
   }
 }
 
@@ -997,6 +1006,7 @@ export function startExecutionPlanner(input: {
   }
   store.runLogs.unshift(run)
   store.emitRunUpdate(run)
+  store.saveState()
 
   void executePlanner(run, input)
   return run
@@ -1178,6 +1188,7 @@ Return strict JSON matching:
     run.completedAt = new Date().toISOString()
     run.currentStep = null
     store.emitRunUpdate(run)
+    store.saveState()
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     const isStopped = msg === 'Stopped by user'
@@ -1192,5 +1203,6 @@ Return strict JSON matching:
     run.completedAt = new Date().toISOString()
     run.currentStep = null
     store.emitRunUpdate(run)
+    store.saveState()
   }
 }

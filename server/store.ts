@@ -1,4 +1,6 @@
 import crypto from 'crypto'
+import fs from 'fs'
+import path from 'path'
 import type {
   AppSettingsMap,
   EnrichedOpportunity,
@@ -108,6 +110,72 @@ class RadarStore {
       createdAt: now,
       updatedAt: now,
     }))
+  }
+
+  private persistenceEnabled(): boolean {
+    return Boolean(process.env.STATE_FILE) && !process.env.VERCEL
+  }
+
+  private serialize() {
+    return {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      incumbents: this.incumbents,
+      signals: this.signals,
+      opportunities: this.opportunities,
+      opportunitySignalLinks: this.opportunitySignalLinks,
+      opportunityScores: this.opportunityScores,
+      executionPlans: this.executionPlans,
+      pricingSnapshots: this.pricingSnapshots,
+      runLogs: this.runLogs,
+      settings: this.settings,
+    }
+  }
+
+  loadState(): void {
+    if (!this.persistenceEnabled()) return
+    const file = process.env.STATE_FILE as string
+    try {
+      if (!fs.existsSync(file)) {
+        this.saveState()
+        return
+      }
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, any>
+      const assign = <T>(current: T[], next: unknown): T[] =>
+        Array.isArray(next) ? (next as T[]) : current
+
+      this.incumbents = assign(this.incumbents, parsed.incumbents)
+      this.signals = assign(this.signals, parsed.signals)
+      this.opportunities = assign(this.opportunities, parsed.opportunities)
+      this.opportunitySignalLinks = assign(this.opportunitySignalLinks, parsed.opportunitySignalLinks)
+      this.opportunityScores = assign(this.opportunityScores, parsed.opportunityScores)
+      this.executionPlans = assign(this.executionPlans, parsed.executionPlans)
+      this.pricingSnapshots = assign(this.pricingSnapshots, parsed.pricingSnapshots)
+      this.runLogs = assign(this.runLogs, parsed.runLogs)
+      if (parsed.settings && typeof parsed.settings === 'object') {
+        this.settings = {
+          ...this.settings,
+          ...parsed.settings,
+          sources: { ...this.settings.sources, ...(parsed.settings.sources || {}) },
+          scoring: { ...this.settings.scoring, ...(parsed.settings.scoring || {}) },
+        }
+      }
+    } catch (err) {
+      console.error('[store] failed to load state, keeping seeded defaults:', err)
+    }
+  }
+
+  saveState(): void {
+    if (!this.persistenceEnabled()) return
+    const file = process.env.STATE_FILE as string
+    const tmp = `${file}.tmp`
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(tmp, JSON.stringify(this.serialize()))
+      fs.renameSync(tmp, file)
+    } catch (err) {
+      console.error('[store] failed to save state:', err)
+    }
   }
 
   subscribeRun(runId: string, listener: RunListener): () => void {

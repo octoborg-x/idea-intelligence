@@ -19,6 +19,9 @@ const __dirname = path.dirname(__filename)
 const app = express()
 app.use(express.json())
 
+// Restore persisted state (Railway volume) before serving; no-op on serverless.
+store.loadState()
+
 // Unified workspace snapshot endpoint
 app.get('/api/workspace', (_req, res) => {
   res.json({
@@ -46,6 +49,7 @@ app.patch('/api/opportunities/:id', (req, res) => {
   if (status && ['new', 'triaged', 'validating', 'planned', 'archived'].includes(status)) {
     opp.status = status
     opp.lastUpdatedAt = new Date().toISOString()
+    store.saveState()
   }
   res.json(store.enrichOpportunity(opp))
 })
@@ -78,6 +82,7 @@ app.post('/api/incumbents', (req, res) => {
     updatedAt: now,
   }
   store.incumbents.unshift(created)
+  store.saveState()
   res.json(created)
 })
 
@@ -106,6 +111,7 @@ app.put('/api/incumbents/:id', (req, res) => {
     isActive: isActive !== false,
     updatedAt: new Date().toISOString(),
   }
+  store.saveState()
   res.json(store.incumbents[idx])
 })
 
@@ -116,6 +122,7 @@ app.delete('/api/incumbents/:id', (req, res) => {
     return
   }
   store.incumbents.splice(idx, 1)
+  store.saveState()
   res.json({ success: true })
 })
 
@@ -131,6 +138,7 @@ app.post('/api/settings', (req, res) => {
     return
   }
   ;(store.settings as any)[key] = value
+  store.saveState()
   res.json({ success: true, settings: store.settings })
 })
 
@@ -286,6 +294,7 @@ app.post('/api/scoring/rescore', (req, res) => {
     updated++
   }
 
+  store.saveState()
   res.json({ success: true, updated, settings: store.settings })
 })
 
@@ -323,6 +332,7 @@ app.post('/api/agents/stop', (req, res) => {
   }
   run.stopRequested = true
   store.emitRunUpdate(run)
+  store.saveState()
   res.json({ success: true })
 })
 
