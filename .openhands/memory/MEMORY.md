@@ -296,3 +296,30 @@ Keep `staging`/`production` synced after each `main` merge. CI gates = `static-c
   tab back. The browser suite was updated for the empty state.
 - Verification after the photo-only change: `npm test` 826 pass; `npm run test:browser`
   141/141. CI run on `206f773` passed.
+
+## Railway deployment (2026-12-13)
+- Live at https://idea-intelligence-production.up.railway.app (project `idea-intelligence`,
+  project id `e2879751-7c68-4c9e-9035-6d9e3731e2bb`, service `9b963e55-e365-4d84-909e-941a514a1b78`,
+  env `production` `5d1cb980-a539-440c-a058-5fead583c1cb`, volume `3b302cf9-8856-49d7-b930-7f1ff49ec4ef`
+  at `/data`, 500 MB). Workspace `2d221f89-a45c-4c51-bfc2-f11abbd791dd` ("octoborg-x's Projects"),
+  HOBBY 30-day trial, no card.
+- Deploy is `railway up` (upload snapshot), so the Railway service is NOT linked to GitHub.
+- `RAILWAY_API_TOKEN` here is a workspace token (`rlwy_wksp_…`): `whoami`/`me` return
+  "Not Authorized"; use GraphQL `{ apiToken { workspaces { id name } } }` instead.
+- `npx @railway/cli` cannot fetch its binary in this sandbox (postinstall blocked); download
+  `railway-v*-x86_64-unknown-linux-musl.tar.gz` from railwayapp/cli releases to ~/.local.
+- Persistence: `store.loadState()`/`saveState()` in `server/store.ts` (atomic tmp+rename),
+  gated on `STATE_FILE && !VERCEL`; `server.ts` loads at boot and saves on every mutating
+  route, `server/agents.ts` saves at run creation, signal insert, clustering and run end.
+- Railway injects PORT (container listens on 8080); `railway.json` sets NIXPACKS builder +
+  `npm ci && npm run build` / `npm start` (Railpack is the default and honours it).
+- UI hardening (2026-12-13, deploy `b9e75539`): reported "Settings won't load / tabs dead after a
+  sweep" was NOT reproducible on the live bundle (Chrome/CDP, full sweep + tab switching, zero
+  console errors; same for the pre-fix bundle). Shipped defensive fixes: `ErrorBoundary` around the
+  active view (keyed by `view`), payload normalization in `loadWorkspace` (`normalizeSettings`,
+  array/stat fallbacks), settings merged over `DEFAULT_SETTINGS` (memoized — a non-memoized
+  `normalizeSettings` in the component body would loop via `useEffect([settings])`), SSE-error
+  resync of `activeRun`, retry button when the first load fails, optional-field guards in run/
+  opportunity/plan rendering. If it recurs, ask for the browser console error and the exact URL.
+- `railway` CLI is not persisted in this sandbox: re-download
+  `railway-v*-x86_64-unknown-linux-musl.tar.gz` from railwayapp/cli releases into `~/.local/railway`.
