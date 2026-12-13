@@ -401,7 +401,11 @@ async function startServer() {
   })
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err)
-  process.exit(1)
-})
+if (import.meta.main) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err)
+    process.exit(1)
+  })
+}
+
+export { app }
