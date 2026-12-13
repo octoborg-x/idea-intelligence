@@ -30,9 +30,11 @@ async function getOpportunityData(id: string) {
     .where(eq(opportunitySignals.opportunityId, id))
     .orderBy(desc(signals.fetchedAt))
 
-  // Get incumbents
-  const incumbentData = await db.select().from(incumbents)
-    .where(inArray(incumbents.id, opportunity.incumbentIds))
+  // Get incumbents - handle empty array case
+  const incumbentIds = opportunity.incumbentIds ?? []
+  const incumbentData = incumbentIds.length > 0
+    ? await db.select().from(incumbents).where(inArray(incumbents.id, incumbentIds))
+    : []
 
   // Get score history
   const scoreHistory = await db.select().from(opportunityScores)
