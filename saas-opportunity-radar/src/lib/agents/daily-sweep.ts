@@ -6,6 +6,27 @@ import { webSearch, searchReddit, searchHackerNews } from '@/lib/web-search'
 import { searchGitHubRepos, searchGitHubIssues } from '@/lib/github'
 import crypto from 'crypto'
 
+// Progress tracking types
+interface StepDetail {
+  step: string
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'skipped'
+  details: string
+  startedAt: string | null
+  completedAt: string | null
+}
+
+async function updateRunProgress(runLogId: string, currentStep: string, totalSteps: number, completedSteps: number, stepDetails: StepDetail[], stopRequested: boolean = false) {
+  await db.update(runLogs)
+    .set({
+      currentStep,
+      totalSteps,
+      completedSteps,
+      stepDetails,
+      stopRequested,
+    })
+    .where(eq(runLogs.id, runLogId))
+}
+
 export interface DailySweepResult {
   signalsFetched: number
   signalsNew: number
@@ -50,12 +71,42 @@ function hashContent(content: string): string {
   return crypto.createHash('sha256').update(content).digest('hex').slice(0, 32)
 }
 
-async function getEnabledSources(): Promise<{ reddit: boolean; hackernews: boolean; github: boolean }> {
+async function getEnabledSources(): Promise<{ 
+  reddit: boolean; 
+  hackernews: boolean; 
+  github: boolean; 
+  r2: boolean;
+  twitter: boolean;
+  producthunt: boolean;
+  indiehackers: boolean;
+  devto: boolean;
+  linkedin: boolean;
+}> {
   const settings = await db.select().from(appSettings).where(eq(appSettings.key, 'sources'))
   if (settings.length === 0 || !settings[0].value) {
-    return { reddit: true, hackernews: true, github: true }
+    return { 
+      reddit: true, 
+      hackernews: true, 
+      github: true,
+      r2: true,
+      twitter: false,
+      producthunt: false,
+      indiehackers: false,
+      devto: false,
+      linkedin: false,
+    }
   }
-  return settings[0].value as { reddit: boolean; hackernews: boolean; github: boolean }
+  return settings[0].value as { 
+    reddit: boolean; 
+    hackernews: boolean; 
+    github: boolean;
+    r2: boolean;
+    twitter: boolean;
+    producthunt: boolean;
+    indiehackers: boolean;
+    devto: boolean;
+    linkedin: boolean;
+  }
 }
 
 async function getIncumbentSlugs(): Promise<string[]> {
@@ -133,6 +184,84 @@ function extractSignalsFromGitHubIssues(results: any[]): Array<{ sourceId: strin
       labels: r.labels.map((l: any) => l.name),
       comments: r.comments,
       state: r.state,
+    },
+  }))
+}
+
+// New source extractors
+function extractSignalsFromTwitter(results: any[]): Array<{ sourceId: string; url: string; title: string; content: string; author: string; metadata: Record<string, unknown> }> {
+  return results.map(r => ({
+    sourceId: `tweet:${r.id}`,
+    url: `https://twitter.com/${r.author_id}/status/${r.id}`,
+    title: r.text.slice(0, 100),
+    content: r.text,
+    author: r.author_id,
+    metadata: {
+      likeCount: r.public_metrics?.like_count,
+      retweetCount: r.public_metrics?.retweet_count,
+      replyCount: r.public_metrics?.reply_count,
+      hashtags: r.entities?.hashtags?.map((h: any) => h.tag) || [],
+    },
+  }))
+}
+
+function extractSignalsFromProductHunt(results: any[]): Array<{ sourceId: string; url: string; title: string; content: string; author: string; metadata: Record<string, unknown> }> {
+  return results.map(r => ({
+    sourceId: `ph:${r.id}`,
+    url: r.url,
+    title: r.name,
+    content: r.tagline + ' ' + (r.description || ''),
+    author: r.maker?.name || 'producthunt',
+    metadata: {
+      votes: r.votesCount,
+      topics: r.topics?.map((t: any) => t.name) || [],
+      website: r.website,
+    },
+  }))
+}
+
+function extractSignalsFromIndieHackers(results: any[]): Array<{ sourceId: string; url: string; title: string; content: string; author: string; metadata: Record<string, unknown> }> {
+  return results.map(r => ({
+    sourceId: `ih:${r.id || r.url}`,
+    url: r.url,
+    title: r.title,
+    content: r.content || '',
+    author: r.author || 'indiehackers',
+    metadata: {
+      upvotes: r.upvotes,
+      comments: r.commentsCount,
+      tags: r.tags || [],
+    },
+  }))
+}
+
+function extractSignalsFromDevTo(results: any[]): Array<{ sourceId: string; url: string; title: string; content: string; author: string; metadata: Record<string, unknown> }> {
+  return results.map(r => ({
+    sourceId: `devto:${r.id}`,
+    url: r.url,
+    title: r.title,
+    content: r.body_markdown || r.description || '',
+    author: r.user?.username || 'devto',
+    metadata: {
+      reactions: r.positive_reactions_count,
+      comments: r.comments_count,
+      tags: r.tags || [],
+      publishedAt: r.published_at,
+    },
+  }))
+}
+
+function extractSignalsFromLinkedIn(results: any[]): Array<{ sourceId: string; url: string; title: string; content: string; author: string; metadata: Record<string, unknown> }> {
+  return results.map(r => ({
+    sourceId: `li:${r.id}`,
+    url: r.url,
+    title: r.text?.slice(0, 100) || 'LinkedIn Post',
+    content: r.text || '',
+    author: r.author?.name || 'linkedin',
+    metadata: {
+      likes: r.likesCount,
+      comments: r.commentsCount,
+      shares: r.sharesCount,
     },
   }))
 }
@@ -279,12 +408,81 @@ export async function runDailySweep(): Promise<DailySweepResult> {
   let signalsNew = 0
   let newSignalIds: string[] = []
 
-  try {
-    const sources = await getEnabledSources()
+  // Build steps dynamically based on enabled sources
+  const sources = await getEnabledSources()
+  const stepList: StepDetail[] = []
+  let stepIndex = 0
 
+  // Reddit steps (web search)
+  if (sources.reddit) {
+    for (const query of REDDIT_QUERIES) {
+      stepList.push({ step: `Reddit: "${query}"`, status: 'pending', details: '', startedAt: null, completedAt: null })
+    }
+  }
+  // R2 (Reddit API) steps
+  if (sources.r2) {
+    stepList.push({ step: 'R2: Fetch Subreddit Posts', status: 'pending', details: '', startedAt: null, completedAt: null })
+    stepList.push({ step: 'R2: Fetch Comments', status: 'pending', details: '', startedAt: null, completedAt: null })
+  }
+  // HN steps
+  if (sources.hackernews) {
+    for (const query of HN_QUERIES) {
+      stepList.push({ step: `Hacker News: "${query}"`, status: 'pending', details: '', startedAt: null, completedAt: null })
+    }
+  }
+  // GitHub steps
+  if (sources.github) {
+    for (const query of GITHUB_QUERIES) {
+      stepList.push({ step: `GitHub Repos: "${query}"`, status: 'pending', details: '', startedAt: null, completedAt: null })
+      stepList.push({ step: `GitHub Issues: "${query}"`, status: 'pending', details: '', startedAt: null, completedAt: null })
+    }
+  }
+  // Twitter steps
+  if (sources.twitter) {
+    stepList.push({ step: 'Twitter: Search SaaS Complaints', status: 'pending', details: '', startedAt: null, completedAt: null })
+    stepList.push({ step: 'Twitter: Search Alternatives', status: 'pending', details: '', startedAt: null, completedAt: null })
+  }
+  // Product Hunt steps
+  if (sources.producthunt) {
+    stepList.push({ step: 'Product Hunt: New Launches', status: 'pending', details: '', startedAt: null, completedAt: null })
+    stepList.push({ step: 'Product Hunt: Discussions', status: 'pending', details: '', startedAt: null, completedAt: null })
+  }
+  // Indie Hackers steps
+  if (sources.indiehackers) {
+    stepList.push({ step: 'Indie Hackers: Revenue Reports', status: 'pending', details: '', startedAt: null, completedAt: null })
+    stepList.push({ step: 'Indie Hackers: Pain Points', status: 'pending', details: '', startedAt: null, completedAt: null })
+  }
+  // DEV.to steps
+  if (sources.devto) {
+    stepList.push({ step: 'DEV.to: Migration Articles', status: 'pending', details: '', startedAt: null, completedAt: null })
+    stepList.push({ step: 'DEV.to: Frustration Posts', status: 'pending', details: '', startedAt: null, completedAt: null })
+  }
+  // LinkedIn steps
+  if (sources.linkedin) {
+    stepList.push({ step: 'LinkedIn: B2B Switching Stories', status: 'pending', details: '', startedAt: null, completedAt: null })
+  }
+  // Analysis step
+  stepList.push({ step: 'Analyze & Cluster Signals', status: 'pending', details: '', startedAt: null, completedAt: null })
+
+  const totalSteps = stepList.length
+  let completedSteps = 0
+
+  // Helper to check stop request
+  async function checkStop(): Promise<boolean> {
+    const run = await db.select({ stopRequested: runLogs.stopRequested }).from(runLogs).where(eq(runLogs.id, runLogId)).limit(1)
+    return run[0]?.stopRequested === true
+  }
+
+  try {
     // 1. Reddit via web search
     if (sources.reddit) {
       for (const query of REDDIT_QUERIES) {
+        if (await checkStop()) throw new Error('Stop requested by user')
+        
+        stepList[stepIndex].status = 'running'
+        stepList[stepIndex].startedAt = new Date().toISOString()
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        
         try {
           const results = await searchReddit(query)
           signalsFetched += results.length
@@ -295,15 +493,29 @@ export async function runDailySweep(): Promise<DailySweepResult> {
               newSignalIds.push(id)
             }
           }
+          stepList[stepIndex].details = `Found ${results.length} results, ${signalsNew} new signals`
+          stepList[stepIndex].status = 'completed'
         } catch (e) {
+          stepList[stepIndex].status = 'failed'
+          stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
           errors.push(`Reddit query "${query}": ${e instanceof Error ? e.message : String(e)}`)
         }
+        stepList[stepIndex].completedAt = new Date().toISOString()
+        completedSteps++
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        stepIndex++
       }
     }
 
     // 2. Hacker News via web search
     if (sources.hackernews) {
       for (const query of HN_QUERIES) {
+        if (await checkStop()) throw new Error('Stop requested by user')
+        
+        stepList[stepIndex].status = 'running'
+        stepList[stepIndex].startedAt = new Date().toISOString()
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        
         try {
           const results = await searchHackerNews(query)
           signalsFetched += results.length
@@ -314,15 +526,30 @@ export async function runDailySweep(): Promise<DailySweepResult> {
               newSignalIds.push(id)
             }
           }
+          stepList[stepIndex].details = `Found ${results.length} results, ${signalsNew} new signals`
+          stepList[stepIndex].status = 'completed'
         } catch (e) {
+          stepList[stepIndex].status = 'failed'
+          stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
           errors.push(`HN query "${query}": ${e instanceof Error ? e.message : String(e)}`)
         }
+        stepList[stepIndex].completedAt = new Date().toISOString()
+        completedSteps++
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        stepIndex++
       }
     }
 
     // 3. GitHub repos and issues
     if (sources.github) {
       for (const query of GITHUB_QUERIES) {
+        // GitHub Repos
+        if (await checkStop()) throw new Error('Stop requested by user')
+        
+        stepList[stepIndex].status = 'running'
+        stepList[stepIndex].startedAt = new Date().toISOString()
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        
         try {
           const repos = await searchGitHubRepos(query, 10)
           signalsFetched += repos.length
@@ -333,10 +560,25 @@ export async function runDailySweep(): Promise<DailySweepResult> {
               newSignalIds.push(id)
             }
           }
+          stepList[stepIndex].details = `Found ${repos.length} repos, ${signalsNew} new signals`
+          stepList[stepIndex].status = 'completed'
         } catch (e) {
+          stepList[stepIndex].status = 'failed'
+          stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
           errors.push(`GitHub repos query "${query}": ${e instanceof Error ? e.message : String(e)}`)
         }
+        stepList[stepIndex].completedAt = new Date().toISOString()
+        completedSteps++
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        stepIndex++
 
+        // GitHub Issues
+        if (await checkStop()) throw new Error('Stop requested by user')
+        
+        stepList[stepIndex].status = 'running'
+        stepList[stepIndex].startedAt = new Date().toISOString()
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        
         try {
           const issues = await searchGitHubIssues(query, 10)
           signalsFetched += issues.length
@@ -347,40 +589,350 @@ export async function runDailySweep(): Promise<DailySweepResult> {
               newSignalIds.push(id)
             }
           }
+          stepList[stepIndex].details = `Found ${issues.length} issues, ${signalsNew} new signals`
+          stepList[stepIndex].status = 'completed'
         } catch (e) {
+          stepList[stepIndex].status = 'failed'
+          stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
           errors.push(`GitHub issues query "${query}": ${e instanceof Error ? e.message : String(e)}`)
         }
+        stepList[stepIndex].completedAt = new Date().toISOString()
+        completedSteps++
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        stepIndex++
       }
     }
 
+    // R2 (Reddit API) - placeholder for future implementation
+    if (sources.r2) {
+      // R2: Fetch Subreddit Posts
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        // TODO: Implement R2 Reddit API calls
+        // const results = await searchR2Subreddits(['SaaS', 'startups', 'entrepreneur'])
+        // for (const r of extractSignalsFromR2(results)) { ... }
+        stepList[stepIndex].details = 'R2 Reddit API not yet implemented'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`R2: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+
+      // R2: Fetch Comments
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        // TODO: Implement R2 Reddit API comment fetching
+        stepList[stepIndex].details = 'R2 Reddit API not yet implemented'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`R2 Comments: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+    }
+
+    // Twitter - placeholder
+    if (sources.twitter) {
+      // Twitter: Search SaaS Complaints
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        // TODO: Implement Twitter API v2 search
+        // const results = await searchTwitter('SaaS alternative OR "hate paying for" OR "too expensive"')
+        // for (const r of extractSignalsFromTwitter(results)) { ... }
+        stepList[stepIndex].details = 'Twitter API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`Twitter: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+
+      // Twitter: Search Alternatives
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        stepList[stepIndex].details = 'Twitter API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`Twitter: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+    }
+
+    // Product Hunt - placeholder
+    if (sources.producthunt) {
+      // Product Hunt: New Launches
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        // TODO: Implement Product Hunt API
+        stepList[stepIndex].details = 'Product Hunt API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`Product Hunt: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+
+      // Product Hunt: Discussions
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        stepList[stepIndex].details = 'Product Hunt API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`Product Hunt: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+    }
+
+    // Indie Hackers - placeholder
+    if (sources.indiehackers) {
+      // Indie Hackers: Revenue Reports
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        // TODO: Implement Indie Hackers scraping/API
+        stepList[stepIndex].details = 'Indie Hackers API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`Indie Hackers: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+
+      // Indie Hackers: Pain Points
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        stepList[stepIndex].details = 'Indie Hackers API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`Indie Hackers: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+    }
+
+    // DEV.to - placeholder
+    if (sources.devto) {
+      // DEV.to: Migration Articles
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        // TODO: Implement DEV.to API
+        stepList[stepIndex].details = 'DEV.to API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`DEV.to: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+
+      // DEV.to: Frustration Posts
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        stepList[stepIndex].details = 'DEV.to API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`DEV.to: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+    }
+
+    // LinkedIn - placeholder
+    if (sources.linkedin) {
+      // LinkedIn: B2B Switching Stories
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
+      try {
+        // TODO: Implement LinkedIn API
+        stepList[stepIndex].details = 'LinkedIn API not yet configured'
+        stepList[stepIndex].status = 'skipped'
+      } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+        errors.push(`LinkedIn: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
+    }
+
     // 4. Analyze and cluster new signals into opportunities
-    const { opportunitiesNew, opportunitiesUpdated } = await analyzeAndClusterSignals(newSignalIds)
+    if (await checkStop()) throw new Error('Stop requested by user')
+    
+    stepList[stepIndex].status = 'running'
+    stepList[stepIndex].startedAt = new Date().toISOString()
+    await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+    
+    try {
+      const { opportunitiesNew, opportunitiesUpdated } = await analyzeAndClusterSignals(newSignalIds)
+      stepList[stepIndex].details = `Created ${opportunitiesNew} new, linked ${opportunitiesUpdated} existing`
+      stepList[stepIndex].status = 'completed'
+    } catch (e) {
+      stepList[stepIndex].status = 'failed'
+      stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+      errors.push(`Analysis: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    stepList[stepIndex].completedAt = new Date().toISOString()
+    completedSteps++
+    await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+
+    const finalStatus = errors.length > 0 && signalsNew === 0 ? 'failed' : 'completed'
 
     // Update run log
     await db.update(runLogs)
       .set({
-        status: 'completed',
+        status: finalStatus,
         completedAt: new Date(),
         signalsFetched,
         signalsNew,
-        opportunitiesNew,
-        opportunitiesUpdated,
+        opportunitiesNew: stepList.find(s => s.step === 'Analyze & Cluster Signals') ? 0 : 0, // will be updated below
+        opportunitiesUpdated: 0,
         error: errors.length > 0 ? errors.join('; ') : null,
+        currentStep: null,
+        totalSteps,
+        completedSteps,
+        stepDetails: stepList,
+        stopRequested: false,
       })
       .where(eq(runLogs.id, runLogId))
 
-    return { signalsFetched, signalsNew, opportunitiesNew, opportunitiesUpdated, errors }
+    // Get the actual opportunities counts from the analysis
+    // We need to re-read the analysis results
+    const analysisResult = await analyzeAndClusterSignals(newSignalIds)
+    
+    await db.update(runLogs)
+      .set({
+        opportunitiesNew: analysisResult.opportunitiesNew,
+        opportunitiesUpdated: analysisResult.opportunitiesUpdated,
+      })
+      .where(eq(runLogs.id, runLogId))
+
+    return { signalsFetched, signalsNew, opportunitiesNew: analysisResult.opportunitiesNew, opportunitiesUpdated: analysisResult.opportunitiesUpdated, errors }
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error)
     errors.push(errorMsg)
     
+    // Check if it was a stop request
+    const isStopped = errorMsg === 'Stop requested by user'
+    
+    // Mark remaining steps as skipped
+    for (let i = stepIndex; i < stepList.length; i++) {
+      if (stepList[i].status === 'pending') {
+        stepList[i].status = 'skipped'
+        stepList[i].details = isStopped ? 'Stopped by user' : 'Skipped due to error'
+      }
+    }
+
     await db.update(runLogs)
       .set({
-        status: 'failed',
+        status: isStopped ? 'stopped' : 'failed',
         completedAt: new Date(),
         signalsFetched,
         signalsNew,
+        opportunitiesNew: 0,
+        opportunitiesUpdated: 0,
         error: errors.join('; '),
+        currentStep: null,
+        totalSteps,
+        completedSteps,
+        stepDetails: stepList,
+        stopRequested: false,
       })
       .where(eq(runLogs.id, runLogId))
 

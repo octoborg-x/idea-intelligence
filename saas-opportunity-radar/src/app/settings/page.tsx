@@ -351,6 +351,12 @@ function SourcesSettings({ settings, onSave, saving }: { settings: any; onSave: 
     hackernews: settings?.hackernews ?? true,
     github: settings?.github ?? true,
     pricing: settings?.pricing ?? true,
+    r2: settings?.r2 ?? true, // R2 / Reddit API v2
+    twitter: settings?.twitter ?? false,
+    producthunt: settings?.producthunt ?? false,
+    indiehackers: settings?.indiehackers ?? false,
+    devto: settings?.devto ?? false,
+    linkedin: settings?.linkedin ?? false,
   })
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -358,29 +364,56 @@ function SourcesSettings({ settings, onSave, saving }: { settings: any; onSave: 
     onSave('sources', form)
   }
 
+  const sources = [
+    { key: 'reddit', label: 'Reddit', description: 'Searches Reddit for SaaS pain points and alternative requests via web search', icon: '🔴', color: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400', tier: 'core' },
+    { key: 'r2', label: 'R2 (Reddit API)', description: 'Direct Reddit API access for deeper subreddit monitoring (requires Reddit app)', icon: '🔴', color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400', tier: 'advanced' },
+    { key: 'hackernews', label: 'Hacker News', description: 'Searches HN for Show HN, Ask HN about alternatives and frustrations', icon: '🟠', color: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400', tier: 'core' },
+    { key: 'github', label: 'GitHub', description: 'Searches GitHub for alternative repos, clones, and issues', icon: '🐙', color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300', tier: 'core' },
+    { key: 'pricing', label: 'Pricing Monitoring', description: 'Checks incumbent pricing pages for changes (weekly deep sweep only)', icon: '💰', color: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400', tier: 'core' },
+    { key: 'twitter', label: 'Twitter/X', description: 'Searches Twitter for SaaS complaints and alternative requests (requires API)', icon: '🐦', color: 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400', tier: 'advanced' },
+    { key: 'producthunt', label: 'Product Hunt', description: 'Monitors new launches and discussions about alternatives', icon: '🏆', color: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400', tier: 'advanced' },
+    { key: 'indiehackers', label: 'Indie Hackers', description: 'Searches IH for revenue reports, post-mortems, and pain points', icon: '💡', color: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400', tier: 'advanced' },
+    { key: 'devto', label: 'DEV.to', description: 'Searches dev.to articles about tool frustrations and migrations', icon: '📝', color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400', tier: 'advanced' },
+    { key: 'linkedin', label: 'LinkedIn', description: 'Searches LinkedIn posts for B2B SaaS switching stories (requires API)', icon: '💼', color: 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400', tier: 'advanced' },
+  ]
+
   return (
     <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl">
-      <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Signal Sources</h2>
-      <p className="text-slate-500 dark:text-slate-400">Enable or disable individual signal sources for the daily and weekly sweeps.</p>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Signal Sources</h2>
+        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <span className="px-2 py-0.5 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 rounded">Core</span>
+          <span className="px-2 py-0.5 bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 rounded">Advanced</span>
+        </div>
+      </div>
+      <p className="text-slate-500 dark:text-slate-400">Enable or disable individual signal sources for the daily and weekly sweeps. Advanced sources may require additional API configuration.</p>
 
-      <div className="space-y-4">
-        {[
-          { key: 'reddit', label: 'Reddit (via web search)', description: 'Searches Reddit for SaaS pain points and alternative requests' },
-          { key: 'hackernews', label: 'Hacker News', description: 'Searches HN for Show HN, Ask HN about alternatives and frustrations' },
-          { key: 'github', label: 'GitHub', description: 'Searches GitHub for alternative repos, clones, and issues' },
-          { key: 'pricing', label: 'Pricing Page Monitoring', description: 'Checks incumbent pricing pages for changes (weekly deep sweep only)' },
-        ].map(source => (
-          <div key={source.key} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-700/50 rounded-lg">
-            <div>
-              <label className="font-medium text-slate-900 dark:text-white">{source.label}</label>
-              <p className="text-sm text-slate-500 dark:text-slate-400">{source.description}</p>
+      <div className="space-y-3">
+        {sources.map(source => (
+          <div key={source.key} className="flex items-start gap-4 p-4 bg-slate-50 dark:bg-slate-700/50 rounded-xl border border-slate-200 dark:border-slate-600 transition-colors hover:border-slate-300 dark:hover:border-slate-500">
+            <div className={`flex-shrink-0 w-10 h-10 rounded-lg flex items-center justify-center text-xl ${source.color}`}>
+              {source.icon}
             </div>
-            <input
-              type="checkbox"
-              checked={form[source.key as keyof typeof form]}
-              onChange={e => setForm({ ...form, [source.key]: e.target.checked })}
-              className="w-5 h-5 text-blue-600 border-slate-300 rounded focus:ring-blue-500"
-            />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2">
+                <label className="font-medium text-slate-900 dark:text-white cursor-pointer">{source.label}</label>
+                <span className={`px-2 py-0.5 text-xs rounded-full ${source.tier === 'core' 
+                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' 
+                  : 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400'
+                }`}>
+                  {source.tier === 'core' ? 'Core' : 'Advanced'}
+                </span>
+              </div>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{source.description}</p>
+            </div>
+            <div className="flex-shrink-0">
+              <input
+                type="checkbox"
+                checked={form[source.key as keyof typeof form]}
+                onChange={e => setForm({ ...form, [source.key]: e.target.checked })}
+                className="w-5 h-5 text-blue-600 border-slate-300 rounded focus:ring-blue-500 cursor-pointer"
+              />
+            </div>
           </div>
         ))}
       </div>

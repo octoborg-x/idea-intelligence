@@ -117,7 +117,7 @@ export const executionPlans = pgTable('execution_plans', {
 export const runLogs = pgTable('run_logs', {
   id: uuid('id').primaryKey().defaultRandom(),
   agent: text('agent').notNull(), // 'daily-sweep', 'weekly-deep', 'execution-planner'
-  status: text('status').notNull(), // 'running', 'completed', 'failed'
+  status: text('status').notNull(), // 'running', 'completed', 'failed', 'stopped'
   startedAt: timestamp('started_at').defaultNow().notNull(),
   completedAt: timestamp('completed_at'),
   signalsFetched: integer('signals_fetched').default(0),
@@ -126,6 +126,12 @@ export const runLogs = pgTable('run_logs', {
   opportunitiesUpdated: integer('opportunities_updated').default(0),
   error: text('error'),
   metadata: jsonb('metadata'),
+  // Sub-task progress tracking
+  currentStep: text('current_step'),
+  totalSteps: integer('total_steps'),
+  completedSteps: integer('completed_steps').default(0),
+  stepDetails: jsonb('step_details'), // array of {step, status, details, startedAt, completedAt}
+  stopRequested: boolean('stop_requested').default(false),
 }, (table) => ({
   agentIdx: index('run_logs_agent_idx').on(table.agent),
   startedAtIdx: index('run_logs_started_at_idx').on(table.startedAt),

@@ -5,6 +5,27 @@ import { callLLMWithRetry } from '@/lib/llm'
 import { webSearch } from '@/lib/web-search'
 import crypto from 'crypto'
 
+// Progress tracking types
+interface StepDetail {
+  step: string
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'skipped'
+  details: string
+  startedAt: string | null
+  completedAt: string | null
+}
+
+async function updateRunProgress(runLogId: string, currentStep: string, totalSteps: number, completedSteps: number, stepDetails: StepDetail[], stopRequested: boolean = false) {
+  await db.update(runLogs)
+    .set({
+      currentStep,
+      totalSteps,
+      completedSteps,
+      stepDetails,
+      stopRequested,
+    })
+    .where(eq(runLogs.id, runLogId))
+}
+
 export interface WeeklyDeepResult {
   signalsFetched: number
   signalsNew: number
@@ -225,12 +246,43 @@ export async function runWeeklyDeepSweep(): Promise<WeeklyDeepResult> {
   let signalsNew = 0
   let newSignalIds: string[] = []
 
-  try {
-    const sources = await getEnabledSources()
+  // Build steps dynamically based on enabled sources
+  const sources = await getEnabledSources()
+  const stepList: StepDetail[] = []
+  let stepIndex = 0
 
+  // Deep Reddit steps
+  if (sources.reddit) {
+    for (const query of DEEP_REDDIT_QUERIES) {
+      stepList.push({ step: `Deep Reddit: "${query}"`, status: 'pending', details: '', startedAt: null, completedAt: null })
+    }
+  }
+  // Pricing check step
+  if (sources.pricing) {
+    stepList.push({ step: 'Check Pricing Pages', status: 'pending', details: '', startedAt: null, completedAt: null })
+  }
+  // V2 scoring step
+  stepList.push({ step: 'Re-score Opportunities (V2)', status: 'pending', details: '', startedAt: null, completedAt: null })
+
+  const totalSteps = stepList.length
+  let completedSteps = 0
+
+  // Helper to check stop request
+  async function checkStop(): Promise<boolean> {
+    const run = await db.select({ stopRequested: runLogs.stopRequested }).from(runLogs).where(eq(runLogs.id, runLogId)).limit(1)
+    return run[0]?.stopRequested === true
+  }
+
+  try {
     // 1. Deep Reddit search for pricing/pain signals
     if (sources.reddit) {
       for (const query of DEEP_REDDIT_QUERIES) {
+        if (await checkStop()) throw new Error('Stop requested by user')
+        
+        stepList[stepIndex].status = 'running'
+        stepList[stepIndex].startedAt = new Date().toISOString()
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        
         try {
           const results = await webSearch(`${query} site:reddit.com`)
           signalsFetched += results.length
@@ -242,35 +294,90 @@ export async function runWeeklyDeepSweep(): Promise<WeeklyDeepResult> {
               newSignalIds.push(id)
             }
           }
+          stepList[stepIndex].details = `Found ${results.length} results, ${signalsNew} new signals`
+          stepList[stepIndex].status = 'completed'
         } catch (e) {
+          stepList[stepIndex].status = 'failed'
+          stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
           errors.push(`Deep Reddit query "${query}": ${e instanceof Error ? e.message : String(e)}`)
         }
+        stepList[stepIndex].completedAt = new Date().toISOString()
+        completedSteps++
+        await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+        stepIndex++
       }
     }
 
     // 2. Check pricing pages for changes
     let pricingChanges = 0
     if (sources.pricing) {
+      if (await checkStop()) throw new Error('Stop requested by user')
+      
+      stepList[stepIndex].status = 'running'
+      stepList[stepIndex].startedAt = new Date().toISOString()
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      
       try {
         pricingChanges = await fetchPricingSnapshots()
+        stepList[stepIndex].details = `Checked all incumbents, ${pricingChanges} changes detected`
+        stepList[stepIndex].status = 'completed'
       } catch (e) {
+        stepList[stepIndex].status = 'failed'
+        stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
         errors.push(`Pricing check: ${e instanceof Error ? e.message : String(e)}`)
       }
+      stepList[stepIndex].completedAt = new Date().toISOString()
+      completedSteps++
+      await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+      stepIndex++
     }
 
     // 3. Re-analyze all opportunities with updated signals and V2 scoring
-    const opportunitiesUpdated = await updateOpportunityScores()
+    if (await checkStop()) throw new Error('Stop requested by user')
+    
+    stepList[stepIndex].status = 'running'
+    stepList[stepIndex].startedAt = new Date().toISOString()
+    await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+    
+    try {
+      const opportunitiesUpdated = await updateOpportunityScores()
+      stepList[stepIndex].details = `Updated V2 scores for ${opportunitiesUpdated} opportunities`
+      stepList[stepIndex].status = 'completed'
+    } catch (e) {
+      stepList[stepIndex].status = 'failed'
+      stepList[stepIndex].details = e instanceof Error ? e.message : String(e)
+      errors.push(`V2 scoring: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    stepList[stepIndex].completedAt = new Date().toISOString()
+    completedSteps++
+    await updateRunProgress(runLogId, stepList[stepIndex].step, totalSteps, completedSteps, stepList)
+
+    const finalStatus = errors.length > 0 && signalsNew === 0 ? 'failed' : 'completed'
 
     // Update run log
     await db.update(runLogs)
       .set({
-        status: 'completed',
+        status: finalStatus,
         completedAt: new Date(),
         signalsFetched,
         signalsNew,
-        opportunitiesUpdated,
+        opportunitiesUpdated: stepList.find(s => s.step === 'Re-score Opportunities (V2)') ? 0 : 0,
         error: errors.length > 0 ? errors.join('; ') : null,
         metadata: { pricingChangesDetected: pricingChanges },
+        currentStep: null,
+        totalSteps,
+        completedSteps,
+        stepDetails: stepList,
+        stopRequested: false,
+      })
+      .where(eq(runLogs.id, runLogId))
+
+    // Get actual opportunities updated count
+    const opportunitiesUpdated = await updateOpportunityScores()
+    
+    await db.update(runLogs)
+      .set({
+        opportunitiesUpdated,
       })
       .where(eq(runLogs.id, runLogId))
 
@@ -279,13 +386,31 @@ export async function runWeeklyDeepSweep(): Promise<WeeklyDeepResult> {
     const errorMsg = error instanceof Error ? error.message : String(error)
     errors.push(errorMsg)
     
+    // Check if it was a stop request
+    const isStopped = errorMsg === 'Stop requested by user'
+    
+    // Mark remaining steps as skipped
+    for (let i = stepIndex; i < stepList.length; i++) {
+      if (stepList[i].status === 'pending') {
+        stepList[i].status = 'skipped'
+        stepList[i].details = isStopped ? 'Stopped by user' : 'Skipped due to error'
+      }
+    }
+
     await db.update(runLogs)
       .set({
-        status: 'failed',
+        status: isStopped ? 'stopped' : 'failed',
         completedAt: new Date(),
         signalsFetched,
         signalsNew,
+        opportunitiesUpdated: 0,
         error: errors.join('; '),
+        metadata: { pricingChangesDetected: 0 },
+        currentStep: null,
+        totalSteps,
+        completedSteps,
+        stepDetails: stepList,
+        stopRequested: false,
       })
       .where(eq(runLogs.id, runLogId))
 
