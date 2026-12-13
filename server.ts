@@ -395,13 +395,16 @@ async function startServer() {
     })
   }
 
-  const port = 3000
+  const port = Number(process.env.PORT) || 3000
   app.listen(port, '0.0.0.0', () => {
     console.log(`SaaS Opportunity Radar running at http://0.0.0.0:${port}`)
   })
 }
 
-if (import.meta.main) {
+// Skip the listener when running as a serverless function (Vercel/AWS Lambda).
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
+
+if (!isServerless) {
   startServer().catch((err) => {
     console.error('Failed to start server:', err)
     process.exit(1)

@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: idea-intelligence
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    autoDeploy: true
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/workspace
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      # Optional: set in the Render dashboard once the Neon/Drizzle layer is wired.
+      # - key: DATABASE_URL
+      #   sync: false
