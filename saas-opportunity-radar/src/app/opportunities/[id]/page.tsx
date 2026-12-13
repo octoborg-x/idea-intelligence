@@ -63,7 +63,8 @@ function getScoreColor(score: number | null) {
   return 'text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-900/30'
 }
 
-function formatDate(date: Date | string) {
+function formatDate(date: Date | string | null | undefined) {
+  if (!date) return 'Unknown date'
   const d = new Date(date)
   return d.toLocaleString('en-US', {
     month: 'short',
@@ -74,7 +75,8 @@ function formatDate(date: Date | string) {
   })
 }
 
-function getVerdictStyle(verdict: string) {
+function getVerdictStyle(verdict: string | null | undefined) {
+  if (!verdict) return 'bg-slate-100 text-slate-800 dark:bg-slate-700 dark:text-slate-300'
   const styles: Record<string, string> = {
     'strong execution path': 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
     'needs validation': 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
@@ -130,10 +132,10 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
                   </span>
                 )}
                 <span className="px-3 py-1 rounded-full text-sm bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400 capitalize">
-                  {opportunity.frictionType.replace('_', ' ')}
+                  {opportunity.frictionType?.replace('_', ' ') || 'Unknown'}
                 </span>
                 <span className="px-3 py-1 rounded-full text-sm bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
-                  {opportunity.signalCount} signals
+                  {opportunity.signalCount ?? 0} signals
                 </span>
               </div>
             </div>
@@ -152,8 +154,8 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
           </div>
 
           <div className="prose dark:prose-invert max-w-none text-slate-600 dark:text-slate-400">
-            <p><strong>Problem:</strong> {opportunity.problemSummary}</p>
-            <p><strong>Target Customer:</strong> {opportunity.targetCustomer}</p>
+            <p><strong>Problem:</strong> {opportunity.problemSummary ?? 'Not specified'}</p>
+            <p><strong>Target Customer:</strong> {opportunity.targetCustomer ?? 'Not specified'}</p>
           </div>
 
           {(opportunity.labels ?? []).length > 0 && (
@@ -337,7 +339,7 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
               <dl className="space-y-3 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-slate-500 dark:text-slate-400">Status</dt>
-                  <dd className="font-medium text-slate-900 dark:text-white capitalize">{opportunity.status}</dd>
+                  <dd className="font-medium text-slate-900 dark:text-white capitalize">{opportunity.status ?? 'Unknown'}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-slate-500 dark:text-slate-400">First Seen</dt>
@@ -349,7 +351,7 @@ export default async function OpportunityDetailPage({ params }: PageProps) {
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-slate-500 dark:text-slate-400">Signal Count</dt>
-                  <dd className="font-medium text-slate-900 dark:text-white">{opportunity.signalCount}</dd>
+                  <dd className="font-medium text-slate-900 dark:text-white">{opportunity.signalCount ?? 0}</dd>
                 </div>
               </dl>
             </div>
